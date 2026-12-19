@@ -1,0 +1,9 @@
+- insert:
+    - id: wisher
+      name: dsh-wisher
+      config:
+        enabled: true
+        defaultMode: chat
+        autoProvisionSessions: true
+        restrictMdToWorkspace: true
+        apiPrefix: /api/wisher

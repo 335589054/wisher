@@ -1,0 +1,13 @@
+export declare const name = "wisher";
+export declare const inject: string[];
+export declare function apply(ctx: any, rawConfig?: Record<string, unknown>): () => void;
+export * from '../shared/types.js';
+export * from '../shared/schemas.js';
+export { resolveConfig } from './config.js';
+export { createWisherStateStore, WisherStateStore } from './state-store.js';
+export { buildWisherSystemPrompt, installPromptSection } from './prompts.js';
+export { evaluateWisherToolCall, isAllowedMarkdownPath, extractApplyPatchPaths, installToolGuard, } from './tool-guard.js';
+export { compressFormAnswers, createFormManager, registerWisherTools } from './custom-tools.js';
+export { DOC_CARD_EVENT_TYPE, WELCOME_EVENT_TYPE, extractMarkdownMutations, installDocCardInterceptor, } from './doc-interceptor.js';
+export { WISHER_SESSION_TITLE, resolveService, isSessionModeLocked, ensureWorkspaceWisherSession, dispatchExecutionPrompt, installWorkspaceAutoProvisioner, collectSiblingSessionsByWorkspace, } from './session-manager.js';
+export { installWisherRoutes, TRIGGER_PROMPTS_USER_MESSAGE } from './routes.js';

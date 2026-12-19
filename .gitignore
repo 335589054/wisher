@@ -1,0 +1,9 @@
+node_modules/
+experiments/
+video-wisher/
+release-dist/
+*.tgz
+*.zip
+*.log
+.DS_Store
+Thumbs.db
