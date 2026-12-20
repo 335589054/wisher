@@ -1,3 +1,29 @@
+export const WISHER_PERMISSION_MODES = [
+    {
+        id: 'read-only',
+        label: '仅读取',
+        description: '允许只读探查与工作区内 .md 文档写/改，拦截代码修改与命令执行',
+    },
+    {
+        id: 'workspace-write',
+        label: '工作区内修改',
+        description: '允许在当前工作区内修改文件与运行命令（方便测试数据与验证）',
+    },
+];
+export const VALID_WISHER_PERMISSIONS = new Set(WISHER_PERMISSION_MODES.map((p) => p.id));
+export const WISHER_PROMPT_STYLES = [
+    {
+        id: 'default',
+        label: '默认',
+        description: '不注入额外的提示词风格约束',
+    },
+    {
+        id: 'concise',
+        label: '精简',
+        description: '提示模型只输出关键阻断项、模型可能犹豫的细节、项目框架和实现目标',
+    },
+];
+export const VALID_WISHER_PROMPT_STYLES = new Set(WISHER_PROMPT_STYLES.map((s) => s.id));
 /** Fixed left-to-right order required by Wisher specification. */
 export const WISHER_MODES = [
     {

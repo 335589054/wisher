@@ -25,6 +25,8 @@ const initialState = {
     loaded: false,
     enabled: true,
     defaultMode: 'chat',
+    defaultPermissionMode: 'read-only',
+    defaultPromptStyle: 'default',
     apiPrefix: DEFAULT_API_PREFIX,
     sessions: {},
     workspaceToSession: {},
@@ -33,7 +35,15 @@ const initialState = {
     dispatches: {},
     siblingSessionsByWorkspace: {},
     modeError: null,
+    permissionError: null,
+    promptStyleError: null,
     pendingModeSession: {},
+    pendingPermissionSession: {},
+    pendingPromptStyleSession: {},
+    pendingWorkspaceToggle: {},
+    pendingCloseConfirm: null,
+    closeConfirmBusy: false,
+    closeConfirmError: null,
     pendingFormsSubmit: {},
     pendingTriggerSession: {},
     pendingDispatchKey: {},
@@ -63,6 +73,12 @@ export function applyServerSnapshot(data) {
         loaded: true,
         enabled: typeof data.enabled === 'boolean' ? data.enabled : prev.enabled,
         defaultMode: typeof data.defaultMode === 'string' ? data.defaultMode : prev.defaultMode,
+        defaultPermissionMode: data.defaultPermissionMode === 'workspace-write' || data.defaultPermissionMode === 'read-only'
+            ? data.defaultPermissionMode
+            : prev.defaultPermissionMode,
+        defaultPromptStyle: data.defaultPromptStyle === 'concise' || data.defaultPromptStyle === 'default'
+            ? data.defaultPromptStyle
+            : prev.defaultPromptStyle,
         apiPrefix: typeof data.apiPrefix === 'string' && data.apiPrefix.startsWith('/') ? data.apiPrefix : prev.apiPrefix,
         sessions: data.sessions ? { ...data.sessions } : prev.sessions,
         workspaceToSession: data.workspaceToSession ? { ...data.workspaceToSession } : prev.workspaceToSession,
@@ -262,6 +278,273 @@ export async function switchWisherMode(sessionId, mode) {
             const next = { ...s.pendingModeSession };
             delete next[sessionId];
             return { ...s, pendingModeSession: next };
+        });
+    }
+}
+export async function switchWisherPermission(sessionId, permissionMode) {
+    if (!sessionId)
+        return false;
+    const prev = wisherStore.get().sessions[sessionId];
+    wisherStore.update((s) => ({
+        ...s,
+        permissionError: null,
+        sessions: {
+            ...s.sessions,
+            [sessionId]: {
+                ...(prev ?? {
+                    sessionId,
+                    workspaceId: '',
+                    workspacePath: '',
+                    mode: s.defaultMode,
+                    promptStyle: s.defaultPromptStyle,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                }),
+                permissionMode,
+                updatedAt: new Date().toISOString(),
+            },
+        },
+        pendingPermissionSession: { ...s.pendingPermissionSession, [sessionId]: true },
+    }));
+    try {
+        const prefix = wisherStore.get().apiPrefix || DEFAULT_API_PREFIX;
+        const res = await fetch(`${prefix}/permission`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, permissionMode }),
+        });
+        const body = (await res.json().catch(() => ({})));
+        if (!res.ok || body.ok === false) {
+            throw new Error(body.error ?? `HTTP ${res.status}`);
+        }
+        if (body.snapshot)
+            applyServerSnapshot(body.snapshot);
+        else if (body.record) {
+            wisherStore.update((s) => ({
+                ...s,
+                sessions: { ...s.sessions, [sessionId]: body.record },
+            }));
+        }
+        return true;
+    }
+    catch (error) {
+        const reason = error?.message ?? '权限切换失败';
+        wisherStore.update((s) => {
+            const restored = { ...s.sessions };
+            if (prev)
+                restored[sessionId] = prev;
+            else
+                delete restored[sessionId];
+            return { ...s, sessions: restored, permissionError: reason };
+        });
+        return false;
+    }
+    finally {
+        wisherStore.update((s) => {
+            const next = { ...s.pendingPermissionSession };
+            delete next[sessionId];
+            return { ...s, pendingPermissionSession: next };
+        });
+    }
+}
+export async function switchWisherPromptStyle(sessionId, promptStyle) {
+    if (!sessionId)
+        return false;
+    const prev = wisherStore.get().sessions[sessionId];
+    wisherStore.update((s) => ({
+        ...s,
+        promptStyleError: null,
+        sessions: {
+            ...s.sessions,
+            [sessionId]: {
+                ...(prev ?? {
+                    sessionId,
+                    workspaceId: '',
+                    workspacePath: '',
+                    mode: s.defaultMode,
+                    permissionMode: s.defaultPermissionMode,
+                    createdAt: new Date().toISOString(),
+                    updatedAt: new Date().toISOString(),
+                }),
+                promptStyle,
+                updatedAt: new Date().toISOString(),
+            },
+        },
+        pendingPromptStyleSession: { ...s.pendingPromptStyleSession, [sessionId]: true },
+    }));
+    try {
+        const prefix = wisherStore.get().apiPrefix || DEFAULT_API_PREFIX;
+        const res = await fetch(`${prefix}/prompt-style`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ sessionId, promptStyle }),
+        });
+        const body = (await res.json().catch(() => ({})));
+        if (!res.ok || body.ok === false) {
+            throw new Error(body.error ?? `HTTP ${res.status}`);
+        }
+        if (body.snapshot)
+            applyServerSnapshot(body.snapshot);
+        else if (body.record) {
+            wisherStore.update((s) => ({
+                ...s,
+                sessions: { ...s.sessions, [sessionId]: body.record },
+            }));
+        }
+        return true;
+    }
+    catch (error) {
+        const reason = error?.message ?? '提示词风格切换失败';
+        wisherStore.update((s) => {
+            const restored = { ...s.sessions };
+            if (prev)
+                restored[sessionId] = prev;
+            else
+                delete restored[sessionId];
+            return { ...s, sessions: restored, promptStyleError: reason };
+        });
+        return false;
+    }
+    finally {
+        wisherStore.update((s) => {
+            const next = { ...s.pendingPromptStyleSession };
+            delete next[sessionId];
+            return { ...s, pendingPromptStyleSession: next };
+        });
+    }
+}
+export function getActiveWisherSessionForWorkspace(state, workspaceId) {
+    if (!workspaceId)
+        return undefined;
+    const mapped = state.workspaceToSession[workspaceId];
+    if (mapped && Object.hasOwn(state.sessions, mapped))
+        return mapped;
+    for (const [sid, rec] of Object.entries(state.sessions)) {
+        if (rec.workspaceId === workspaceId)
+            return sid;
+    }
+    return undefined;
+}
+export async function enableWorkspaceWisher(workspaceId) {
+    if (!workspaceId)
+        return undefined;
+    wisherStore.update((s) => ({
+        ...s,
+        pendingWorkspaceToggle: { ...s.pendingWorkspaceToggle, [workspaceId]: true },
+    }));
+    try {
+        const prefix = wisherStore.get().apiPrefix || DEFAULT_API_PREFIX;
+        const res = await fetch(`${prefix}/ensure`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ workspaceId }),
+        });
+        const body = (await res.json().catch(() => ({})));
+        if (!res.ok || body.ok === false) {
+            throw new Error(body.error ?? `HTTP ${res.status}`);
+        }
+        if (body.snapshot)
+            applyServerSnapshot(body.snapshot);
+        if (body.sessionId) {
+            navigateToSession(body.sessionId);
+        }
+        return body.sessionId;
+    }
+    catch (error) {
+        if (typeof console !== 'undefined' && typeof console.warn === 'function') {
+            console.warn('[dsh-wisher] enableWorkspaceWisher failed:', error?.message ?? error);
+        }
+        return undefined;
+    }
+    finally {
+        wisherStore.update((s) => {
+            const next = { ...s.pendingWorkspaceToggle };
+            delete next[workspaceId];
+            return { ...s, pendingWorkspaceToggle: next };
+        });
+    }
+}
+export function requestCloseWisherConfirm(workspaceId, sessionId) {
+    if (!workspaceId)
+        return;
+    wisherStore.update((s) => ({
+        ...s,
+        pendingCloseConfirm: { workspaceId, sessionId },
+        closeConfirmBusy: false,
+        closeConfirmError: null,
+    }));
+}
+export function cancelCloseWisherConfirm() {
+    wisherStore.update((s) => {
+        if (s.closeConfirmBusy)
+            return s;
+        return {
+            ...s,
+            pendingCloseConfirm: null,
+            closeConfirmError: null,
+        };
+    });
+}
+export async function confirmCloseWorkspaceWisher() {
+    const state = wisherStore.get();
+    const pending = state.pendingCloseConfirm;
+    if (!pending || state.closeConfirmBusy)
+        return false;
+    const currentDomSessionId = typeof document !== 'undefined'
+        ? document.querySelector('[data-conversation-session]')?.getAttribute('data-conversation-session') ?? ''
+        : '';
+    const siblings = state.siblingSessionsByWorkspace[pending.workspaceId] ?? [];
+    wisherStore.update((s) => ({
+        ...s,
+        closeConfirmBusy: true,
+        closeConfirmError: null,
+        pendingWorkspaceToggle: { ...s.pendingWorkspaceToggle, [pending.workspaceId]: true },
+    }));
+    try {
+        const prefix = wisherStore.get().apiPrefix || DEFAULT_API_PREFIX;
+        const res = await fetch(`${prefix}/disable`, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ workspaceId: pending.workspaceId }),
+        });
+        const body = (await res.json().catch(() => ({})));
+        if (!res.ok || body.ok === false) {
+            throw new Error(body.error ?? `HTTP ${res.status}`);
+        }
+        if (body.snapshot)
+            applyServerSnapshot(body.snapshot);
+        wisherStore.update((s) => ({
+            ...s,
+            pendingCloseConfirm: null,
+            closeConfirmBusy: false,
+            closeConfirmError: null,
+        }));
+        const deletedSet = new Set(body.deletedSessionIds ?? [pending.sessionId]);
+        if (currentDomSessionId && deletedSet.has(currentDomSessionId)) {
+            const nextSibling = siblings.find((item) => !deletedSet.has(item.sessionId));
+            if (nextSibling) {
+                navigateToSession(nextSibling.sessionId);
+            }
+        }
+        return true;
+    }
+    catch (error) {
+        wisherStore.update((s) => ({
+            ...s,
+            closeConfirmBusy: false,
+            closeConfirmError: error?.message ?? '关闭 Wisher 失败',
+        }));
+        return false;
+    }
+    finally {
+        wisherStore.update((s) => {
+            const next = { ...s.pendingWorkspaceToggle };
+            delete next[pending.workspaceId];
+            return { ...s, pendingWorkspaceToggle: next };
         });
     }
 }

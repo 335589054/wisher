@@ -1,10 +1,11 @@
 import * as React from 'react';
-import { WISHER_MODES } from '../../shared/types.js';
+import { WISHER_MODES, WISHER_PERMISSION_MODES } from '../../shared/types.js';
 import { LockIcon, WisherSparkleIcon } from '../icons.js';
 import {
   ensureStatusSynced,
   getSessionRecord,
   isWisherSession,
+  switchWisherPermission,
   useIsSessionModeLocked,
   useWisherState,
 } from '../store.js';
@@ -26,22 +27,47 @@ export function WisherModeSwitcher(props: { sessionId?: string; useSession?: any
   const rec = getSessionRecord(state, sessionId);
   const currentMode = rec?.mode ?? state.defaultMode;
   const modeMeta = WISHER_MODES.find((m) => m.id === currentMode) ?? WISHER_MODES[0];
+  const currentPerm = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+  const permPending = Boolean(state.pendingPermissionSession[sessionId]);
 
   return (
     <div
       className="wisher-mode-switcher"
       data-wisher-mode-switcher="true"
       data-wisher-current-mode={currentMode}
+      data-wisher-current-permission={currentPerm}
       data-wisher-mode-locked={isLocked ? 'true' : 'false'}
       data-wisher-mode-display="true"
     >
-      <span
-        className="wisher-badge wisher-badge-accent"
-        title="Wisher 规划会话：工具层已硬锁定只读 + .md 写入"
+      <div
+        className="wisher-segmented wisher-perm-segmented"
+        role="group"
+        aria-label="Wisher 权限切换"
+        data-wisher-permission-switcher="true"
       >
-        <WisherSparkleIcon size={12} />
-        <span>仅规划</span>
-      </span>
+        {WISHER_PERMISSION_MODES.map((perm) => {
+          const active = perm.id === currentPerm;
+          return (
+            <button
+              key={perm.id}
+              type="button"
+              data-wisher-permission-btn={perm.id}
+              data-active={active ? 'true' : 'false'}
+              aria-pressed={active}
+              disabled={permPending}
+              title={perm.description}
+              className={`wisher-seg-btn wisher-perm-btn ${active ? `wisher-perm-active-${perm.id}` : ''}`}
+              onClick={() => {
+                if (!active && !permPending) {
+                  void switchWisherPermission(sessionId, perm.id);
+                }
+              }}
+            >
+              {perm.label}
+            </button>
+          );
+        })}
+      </div>
 
       <span
         data-wisher-current-mode-pill={currentMode}
@@ -66,6 +92,7 @@ export function WisherModeSwitcher(props: { sessionId?: string; useSession?: any
           border: '1px solid rgba(124, 58, 237, 0.34)',
         }}
       >
+        <WisherSparkleIcon size={12} />
         <span>{modeMeta.label}</span>
         {isLocked ? <LockIcon size={11} /> : null}
       </span>

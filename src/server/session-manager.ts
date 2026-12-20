@@ -1,7 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { basename, join, resolve } from 'node:path';
 import type {
   SiblingSessionSummary,
   WisherConfig,
+  WisherPermissionMode,
   WisherWelcomeEventData,
 } from '../shared/types.js';
 import { commitSessionPluginRecord, WELCOME_EVENT_TYPE } from './doc-interceptor.js';
@@ -127,6 +131,8 @@ export async function ensureWorkspaceWisherSession(
       workspaceId: workspace.id,
       workspacePath: workspace.path,
       mode: config.defaultMode,
+      permissionMode: config.defaultPermissionMode,
+      promptStyle: config.defaultPromptStyle,
     });
 
     try {
@@ -164,6 +170,171 @@ export async function ensureWorkspaceWisherSession(
 
   workspaceProvisionQueue.set(workspace.id, task);
   return task;
+}
+
+export function setSessionSandboxModeBestEffort(
+  ctx: any,
+  sessionId: string,
+  permissionMode: WisherPermissionMode,
+): void {
+  try {
+    const sessions = resolveService<any>(ctx, 'sessions');
+    const agents = resolveService<any>(ctx, 'agents');
+    const session = sessions?.get?.(sessionId) ?? agents?.get?.(sessionId)?.session;
+    if (session && typeof session.append === 'function') {
+      session.append('sandbox/mode', { mode: permissionMode });
+    }
+  } catch {
+    // best-effort sync with DSH native sandbox mode
+  }
+}
+
+function resolveSessionsRootDir(ctx: any, overrideRoot?: string): string {
+  if (overrideRoot && overrideRoot.trim().length > 0) return resolve(overrideRoot);
+  try {
+    const sp = resolveService<any>(ctx, 'sessionPersistence');
+    const candidate = sp?.root ?? sp?.rootPath ?? sp?.directory;
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return resolve(candidate);
+    }
+  } catch {
+    // fall back to DSH_HOME
+  }
+  const dshHome = process.env.DSH_HOME ?? join(homedir(), '.dsh');
+  return resolve(join(dshHome, 'sessions'));
+}
+
+export function deleteSessionLogDirectories(
+  sessionId: string,
+  sessionsRoot: string,
+): string[] {
+  const deleted: string[] = [];
+  if (!sessionId || typeof sessionId !== 'string') return deleted;
+  // Guard strictly against path traversal or empty/wildcard names
+  if (sessionId.includes('/') || sessionId.includes('\\') || sessionId.includes('..') || sessionId === '.') {
+    return deleted;
+  }
+  if (!existsSync(sessionsRoot)) return deleted;
+
+  const tryRemove = (target: string) => {
+    try {
+      const resolved = resolve(target);
+      if (basename(resolved) !== sessionId) return;
+      if (!existsSync(resolved)) return;
+      const st = statSync(resolved);
+      if (st.isDirectory()) {
+        rmSync(resolved, { recursive: true, force: true });
+        deleted.push(resolved);
+      }
+    } catch {
+      // ignore permission/missing race
+    }
+  };
+
+  // Direct child (<sessionsRoot>/<sessionId>)
+  tryRemove(join(sessionsRoot, sessionId));
+
+  // Project-grouped layout (<sessionsRoot>/<encoded-cwd>/<sessionId>)
+  try {
+    const entries = readdirSync(sessionsRoot, { withFileTypes: true });
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (entry.name === sessionId) continue;
+      tryRemove(join(sessionsRoot, entry.name, sessionId));
+    }
+  } catch {
+    // ignore scan failure
+  }
+
+  return deleted;
+}
+
+export async function disableWorkspaceWisherSession(
+  ctx: any,
+  store: WisherStateStore,
+  workspaceId: string,
+  options: { sessionsRoot?: string } = {},
+): Promise<{
+  ok: true;
+  workspaceId: string;
+  deletedSessionIds: string[];
+  deletedPaths: string[];
+}> {
+  const sessionIds = store.getWorkspaceSessionIds(workspaceId);
+  const registry = resolveService<any>(ctx, 'workspaceRegistry');
+  const agents = resolveService<any>(ctx, 'agents');
+  const sessions = resolveService<any>(ctx, 'sessions');
+  const sessionsRoot = resolveSessionsRootDir(ctx, options.sessionsRoot);
+  const deletedPaths: string[] = [];
+
+  let ws: any;
+  try {
+    ws = registry?.get?.(workspaceId);
+  } catch {
+    ws = undefined;
+  }
+
+  for (const sid of sessionIds) {
+    // 1. Stop any running agent for this Wisher session
+    try {
+      const agent = agents?.get?.(sid);
+      if (agent) {
+        if (typeof agent.stop === 'function') await agent.stop();
+        else if (typeof agent.abort === 'function') await agent.abort();
+      }
+    } catch {
+      // best-effort
+    }
+
+    // 2. Archive first so DSH unpins & stops any active workspace activity cleanly
+    try {
+      if (typeof registry?.archiveSession === 'function') {
+        await registry.archiveSession(sid, { stopActivity: true });
+      }
+    } catch {
+      // session may not exist on host anymore
+    }
+
+    // 3. Detach from workspace.sessionIds so it no longer appears in this workspace
+    try {
+      if (typeof ws?.detachSession === 'function') {
+        await ws.detachSession(sid);
+      }
+    } catch {
+      // ignore if already detached
+    }
+
+    // 4. Close/evict in-memory session handle if host exposes a method
+    try {
+      if (typeof sessions?.close === 'function') await sessions.close(sid);
+      else if (typeof sessions?.delete === 'function') await sessions.delete(sid);
+      else if (typeof sessions?.release === 'function') await sessions.release(sid);
+    } catch {
+      // ignore
+    }
+
+    // 5. Remove persisted session directory on disk
+    const removedDirs = deleteSessionLogDirectories(sid, sessionsRoot);
+    deletedPaths.push(...removedDirs);
+  }
+
+  // 6. Remove from Wisher state store (workspace mapping, session record, pending forms)
+  const removedFromStore = store.removeWorkspaceWisher(workspaceId);
+  const allDeletedIds = [...new Set([...sessionIds, ...removedFromStore])];
+
+  try {
+    ctx.emit?.('system-prompt/change');
+    ctx.emit?.('tools/change');
+  } catch {
+    // best-effort
+  }
+
+  return {
+    ok: true,
+    workspaceId,
+    deletedSessionIds: allDeletedIds,
+    deletedPaths,
+  };
 }
 
 export function installWorkspaceAutoProvisioner(

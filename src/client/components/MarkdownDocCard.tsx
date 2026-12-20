@@ -157,6 +157,13 @@ export function WisherWelcomeCard(props: { node?: { data?: WisherWelcomeEventDat
   const currentMode = rec?.mode ?? data.defaultMode ?? state.defaultMode;
   const isPending = Boolean(state.pendingModeSession[data.sessionId]);
 
+  const permMode = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+  const permBadgeLabel = permMode === 'workspace-write' ? '工作区内修改' : '仅读取';
+  const permSubtitle =
+    permMode === 'workspace-write'
+      ? '开工前先想清楚 · 当前已开启「工作区内修改」，可在工作区内测试数据或运行命令'
+      : '开工前先想清楚 · 当前为「仅读取」，仅放行只读探查与 .md 文档写入（可随时在顶部切换权限）';
+
   return (
     <div
       className="wisher-card"
@@ -168,9 +175,7 @@ export function WisherWelcomeCard(props: { node?: { data?: WisherWelcomeEventDat
           <WisherSparkleIcon size={16} />
           <div>
             <div className="wisher-card-title">Wisher 项目规划空间已就绪</div>
-            <div className="wisher-card-subtitle">
-              开工前先想清楚 · 工具层仅放行只读代码探查与 `.md` 文档写入，严禁修改代码或执行命令
-            </div>
+            <div className="wisher-card-subtitle">{permSubtitle}</div>
           </div>
         </div>
         <div className="wisher-card-actions">
@@ -180,7 +185,11 @@ export function WisherWelcomeCard(props: { node?: { data?: WisherWelcomeEventDat
               <span>模式已锁定</span>
             </span>
           ) : null}
-          <span className="wisher-badge wisher-badge-accent">仅规划 / 只写文档</span>
+          <span
+            className={`wisher-badge ${permMode === 'workspace-write' ? 'wisher-badge-warn' : 'wisher-badge-accent'}`}
+          >
+            {permBadgeLabel}
+          </span>
         </div>
       </div>
 

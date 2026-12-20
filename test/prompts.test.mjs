@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   WISHER_MODES,
+  buildTriggerPromptsUserMessage,
   buildWisherSystemPrompt,
   createWisherStateStore,
   installPromptSection,
@@ -84,7 +85,36 @@ test('installPromptSection returns mode-specific prompt for Wisher sessions and 
     const archText = registered.text({ session: { id: 'wisher-1' } });
     assert.match(archText, /架构师模式/);
     assert.match(archText, /\/repo/);
+    assert.match(archText, /当前权限：仅读取/);
+    // Default promptStyle injects NO prompt-style constraint section
+    assert.doesNotMatch(archText, /生成执行提示词风格（精简模式）/);
+
+    // Switching permissionMode to workspace-write updates system prompt
+    store.setPermissionMode('wisher-1', 'workspace-write');
+    const wsWriteText = registered.text({ session: { id: 'wisher-1' } });
+    assert.match(wsWriteText, /当前权限：工作区内修改/);
+
+    // Switching promptStyle to concise injects the 4 required focus items
+    store.setPromptStyle('wisher-1', 'concise');
+    const conciseText = registered.text({ session: { id: 'wisher-1' } });
+    assert.match(conciseText, /生成执行提示词风格（精简模式）/);
+    assert.match(conciseText, /关键阻断项/);
+    assert.match(conciseText, /模型可能犹豫的细节/);
+    assert.match(conciseText, /项目框架/);
+    assert.match(conciseText, /实现目标/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('buildTriggerPromptsUserMessage respects default vs concise style', () => {
+  const defMsg = buildTriggerPromptsUserMessage('default');
+  assert.doesNotMatch(defMsg, /精简/);
+
+  const conciseMsg = buildTriggerPromptsUserMessage('concise');
+  assert.match(conciseMsg, /精简/);
+  assert.match(conciseMsg, /关键阻断项/);
+  assert.match(conciseMsg, /模型可能犹豫的细节/);
+  assert.match(conciseMsg, /项目框架/);
+  assert.match(conciseMsg, /实现目标/);
 });

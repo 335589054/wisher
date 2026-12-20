@@ -1,11 +1,12 @@
 import { DOC_CARD_EVENT_TYPE, FORM_CARD_EVENT_TYPE, HANDOFF_CARD_EVENT_TYPE, WELCOME_EVENT_TYPE, } from '../shared/events.js';
+import { CloseWisherConfirmDialog } from './components/CloseWisherConfirmDialog.js';
 import { MarkdownDocCard, WisherWelcomeCard } from './components/MarkdownDocCard.js';
 import { WisherModeSwitcher } from './components/ModeSwitcher.js';
 import { PromptHandoffCard } from './components/PromptHandoffCard.js';
 import { WisherSidebarHover, WisherSidebarLeading, WisherSidebarTrailing, } from './components/SidebarBadges.js';
 import { TriggerPromptButton } from './components/TriggerPromptButton.js';
 import { WishFormCard } from './components/WishFormCard.js';
-import { refreshWisherStatus, setUiWorkspaceRef, wisherStore } from './store.js';
+import { enableWorkspaceWisher, getActiveWisherSessionForWorkspace, refreshWisherStatus, requestCloseWisherConfirm, setUiWorkspaceRef, wisherStore, } from './store.js';
 import { installWisherStyles } from './styles.js';
 const DOC_NODE_KIND = 'wisher-doc-card';
 const WELCOME_NODE_KIND = 'wisher-welcome';
@@ -96,6 +97,70 @@ export function apply(ctx) {
     safeInjectSlot(slots, 'sidebar.session.row.leading', () => slots.register({ name: 'sidebar.session.row.leading', id: 'wisher-sidebar-leading', order: 5 }, WisherSidebarLeading));
     safeInjectSlot(slots, 'sidebar.session.row.trailing', () => slots.register({ name: 'sidebar.session.row.trailing', id: 'wisher-sidebar-trailing', order: 5 }, WisherSidebarTrailing));
     safeInjectSlot(slots, 'sidebar.session.row.hover', () => slots.register({ name: 'sidebar.session.row.hover', id: 'wisher-sidebar-hover', order: 5 }, WisherSidebarHover));
+    // 6. Frame-wide two-step confirmation dialog for closing Wisher
+    safeInjectSlot(slots, 'shell.overlay', () => slots.register({ name: 'shell.overlay', id: 'wisher-close-confirm' }, CloseWisherConfirmDialog));
+    // 7. Workspace "..." context menu entry: 开启 Wisher / 关闭 Wisher
+    const registerWorkspaceMenu = (contextMenus) => {
+        if (!contextMenus || typeof contextMenus.register !== 'function')
+            return () => { };
+        return contextMenus.register({
+            id: 'wisher.workspace.toggle',
+            target: 'workspace',
+            order: 260,
+            resolve: ({ workspaceId }) => {
+                if (!workspaceId)
+                    return [];
+                const st = wisherStore.get();
+                if (!st.enabled)
+                    return [];
+                const activeSid = getActiveWisherSessionForWorkspace(st, workspaceId);
+                const busy = Boolean(st.pendingWorkspaceToggle[workspaceId]);
+                if (activeSid) {
+                    return [
+                        {
+                            id: 'wisher.disable',
+                            label: '关闭 Wisher',
+                            disabled: busy,
+                            run: () => {
+                                requestCloseWisherConfirm(workspaceId, activeSid);
+                            },
+                        },
+                    ];
+                }
+                return [
+                    {
+                        id: 'wisher.enable',
+                        label: '开启 Wisher',
+                        disabled: busy,
+                        run: () => {
+                            void enableWorkspaceWisher(workspaceId);
+                        },
+                    },
+                ];
+            },
+        });
+    };
+    const immediateMenus = ctx.get ? ctx.get('contextMenus') : ctx.contextMenus;
+    if (immediateMenus) {
+        const disposeMenu = registerWorkspaceMenu(immediateMenus);
+        ctx.effect?.(() => () => {
+            disposeMenu?.();
+        });
+    }
+    else if (typeof ctx.inject === 'function') {
+        try {
+            ctx.inject(['contextMenus'], (menuCtx) => {
+                const menus = menuCtx.get ? menuCtx.get('contextMenus') : menuCtx.contextMenus;
+                const disposeMenu = registerWorkspaceMenu(menus);
+                menuCtx.effect?.(() => () => {
+                    disposeMenu?.();
+                });
+            });
+        }
+        catch {
+            // ignore if contextMenus service unavailable
+        }
+    }
     const onFocus = () => {
         syncUiWorkspace();
         void refreshWisherStatus();
@@ -134,4 +199,4 @@ export function apply(ctx) {
     }
     void refreshWisherStatus();
 }
-export { WisherSidebarLeading, WisherSidebarTrailing, WisherSidebarHover, WisherModeSwitcher, TriggerPromptButton, WishFormCard, MarkdownDocCard, WisherWelcomeCard, PromptHandoffCard, };
+export { WisherSidebarLeading, WisherSidebarTrailing, WisherSidebarHover, WisherModeSwitcher, TriggerPromptButton, WishFormCard, MarkdownDocCard, WisherWelcomeCard, PromptHandoffCard, CloseWisherConfirmDialog, };

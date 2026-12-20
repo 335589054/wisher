@@ -422,6 +422,157 @@ const WISHER_CSS = `
 .wisher-dropdown-item:hover:not(:disabled) {
   background: rgba(124, 58, 237, 0.10);
 }
+
+/* Segmented controls for permission mode & prompt style */
+.wisher-perm-segmented,
+.wisher-style-segmented {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.24));
+  background: var(--dsw-alias-bg-subtle, rgba(128, 128, 128, 0.06));
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+.wisher-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.wisher-seg-btn:hover:not(:disabled) {
+  color: var(--dsw-alias-label-primary, #111827);
+  background: rgba(128, 128, 128, 0.12);
+}
+
+.wisher-seg-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
+.wisher-perm-active-read-only {
+  background: rgba(124, 58, 237, 0.16);
+  color: #6d28d9;
+  font-weight: 600;
+}
+
+.wisher-perm-active-workspace-write {
+  background: rgba(245, 158, 11, 0.20);
+  color: #b45309;
+  font-weight: 600;
+}
+
+.wisher-style-btn-active {
+  background: var(--dsw-alias-bg-elevated, #ffffff);
+  color: #6d28d9;
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Close Wisher two-step confirmation dialog */
+.wisher-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.45);
+  backdrop-filter: blur(2px);
+  -webkit-app-region: no-drag;
+  pointer-events: auto;
+}
+
+.wisher-modal-card {
+  width: 100%;
+  max-width: 420px;
+  border-radius: 14px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128, 128, 128, 0.28));
+  background: var(--dsw-alias-bg-elevated, var(--dsw-alias-bg-base, #ffffff));
+  color: var(--dsw-alias-label-primary, #111827);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.24);
+  overflow: hidden;
+  font-family: inherit;
+}
+
+.wisher-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 18px 10px;
+}
+
+.wisher-modal-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary, #111827);
+}
+
+.wisher-modal-body {
+  padding: 4px 18px 16px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-primary, #1f2937);
+}
+
+.wisher-modal-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.10);
+  border: 1px solid rgba(239, 68, 68, 0.30);
+  color: #dc2626;
+  font-size: 12px;
+}
+
+.wisher-modal-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--dsw-alias-border-l1, rgba(128, 128, 128, 0.16));
+  background: var(--dsw-alias-bg-subtle, rgba(128, 128, 128, 0.04));
+}
+
+.wisher-btn-danger {
+  border-color: rgba(220, 38, 38, 0.55);
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.wisher-btn-danger:hover:not(:disabled) {
+  background: #b91c1c;
+}
+
+/* Hide archive button strictly on Wisher session rows in the sidebar */
+[class*="sessionRow"]:has([data-wisher-sidebar-badge="true"]) button[aria-label*="归档"],
+[class*="sessionRow"]:has([data-wisher-sidebar-badge="true"]) button[aria-label*="Archive" i],
+[class*="sessionRow"]:has([data-wisher-sidebar-icon="true"]) button[aria-label*="归档"],
+[class*="sessionRow"]:has([data-wisher-sidebar-icon="true"]) button[aria-label*="Archive" i],
+[data-row-key]:has([data-wisher-sidebar-badge="true"]) button[aria-label*="归档"],
+[data-row-key]:has([data-wisher-sidebar-badge="true"]) button[aria-label*="Archive" i] {
+  display: none !important;
+}
 `;
 
 export function installWisherStyles(ctx: { effect?: (fn: () => () => void) => void }): void {

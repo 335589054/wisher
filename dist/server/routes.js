@@ -1,5 +1,7 @@
-import { VALID_WISHER_MODES } from '../shared/types.js';
-import { collectSiblingSessionsByWorkspace, dispatchExecutionPrompt, ensureWorkspaceWisherSession, isSessionModeLocked, resolveService, sendPromptToSession, } from './session-manager.js';
+import { VALID_WISHER_MODES, VALID_WISHER_PERMISSIONS, VALID_WISHER_PROMPT_STYLES, } from '../shared/types.js';
+import { buildTriggerPromptsUserMessage, TRIGGER_PROMPTS_USER_MESSAGE } from './prompts.js';
+import { collectSiblingSessionsByWorkspace, disableWorkspaceWisherSession, dispatchExecutionPrompt, ensureWorkspaceWisherSession, isSessionModeLocked, resolveService, sendPromptToSession, setSessionSandboxModeBestEffort, } from './session-manager.js';
+export { TRIGGER_PROMPTS_USER_MESSAGE };
 const MAX_BODY_BYTES = 512 * 1024;
 function sendJson(res, statusCode, payload) {
     res.writeHead(statusCode, {
@@ -38,7 +40,6 @@ function registerWebRoute(webServer, path, handler, method = 'GET') {
     }
     return null;
 }
-export const TRIGGER_PROMPTS_USER_MESSAGE = '请立即审计当前项目需求、技术契约与验收标准是否已完备。若无关键阻塞缺口，请调用 `emit_execution_prompts` 生成分阶段可执行开发提示词（优先引用 `.wisher/*.md` 路径）；若仍存在会导致开发期返工的关键空白，请主动拒绝生成并明确列出缺失项与补全建议。';
 export function installWisherRoutes(ctx, config, store, formManager) {
     const buildSnapshot = () => {
         try {
@@ -116,6 +117,68 @@ export function installWisherRoutes(ctx, config, store, formManager) {
                 sendJson(res, 400, { ok: false, error: error?.message ?? 'Invalid request' });
             }
         });
+        add(`${prefix}/permission`, 'POST', async (req, res) => {
+            if (req?.method && req.method !== 'POST') {
+                sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+                return;
+            }
+            try {
+                const body = await readJsonBody(req);
+                const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+                const permissionMode = body.permissionMode;
+                if (!sessionId || !store.isWisherSession(sessionId)) {
+                    sendJson(res, 400, { ok: false, error: 'Invalid Wisher sessionId' });
+                    return;
+                }
+                if (!VALID_WISHER_PERMISSIONS.has(permissionMode)) {
+                    sendJson(res, 400, { ok: false, error: 'Invalid permissionMode' });
+                    return;
+                }
+                const record = store.setPermissionMode(sessionId, permissionMode);
+                setSessionSandboxModeBestEffort(ctx, sessionId, permissionMode);
+                try {
+                    ctx.emit?.('system-prompt/change');
+                    ctx.emit?.('tools/change');
+                }
+                catch {
+                    // best-effort notification
+                }
+                sendJson(res, 200, { ok: true, record, snapshot: buildSnapshot() });
+            }
+            catch (error) {
+                sendJson(res, 400, { ok: false, error: error?.message ?? 'Invalid request' });
+            }
+        });
+        add(`${prefix}/prompt-style`, 'POST', async (req, res) => {
+            if (req?.method && req.method !== 'POST') {
+                sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+                return;
+            }
+            try {
+                const body = await readJsonBody(req);
+                const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+                const promptStyle = body.promptStyle;
+                if (!sessionId || !store.isWisherSession(sessionId)) {
+                    sendJson(res, 400, { ok: false, error: 'Invalid Wisher sessionId' });
+                    return;
+                }
+                if (!VALID_WISHER_PROMPT_STYLES.has(promptStyle)) {
+                    sendJson(res, 400, { ok: false, error: 'Invalid promptStyle' });
+                    return;
+                }
+                const record = store.setPromptStyle(sessionId, promptStyle);
+                try {
+                    ctx.emit?.('system-prompt/change');
+                }
+                catch {
+                    // best-effort notification
+                }
+                sendJson(res, 200, { ok: true, record, snapshot: buildSnapshot() });
+            }
+            catch (error) {
+                sendJson(res, 400, { ok: false, error: error?.message ?? 'Invalid request' });
+            }
+        });
         add(`${prefix}/ensure`, 'POST', async (req, res) => {
             if (req?.method && req.method !== 'POST') {
                 sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
@@ -135,6 +198,27 @@ export function installWisherRoutes(ctx, config, store, formManager) {
             }
             catch (error) {
                 sendJson(res, 500, { ok: false, error: error?.message ?? 'Failed to ensure Wisher session' });
+            }
+        });
+        add(`${prefix}/disable`, 'POST', async (req, res) => {
+            if (req?.method && req.method !== 'POST') {
+                sendJson(res, 405, { ok: false, error: 'Method Not Allowed' });
+                return;
+            }
+            try {
+                const body = await readJsonBody(req);
+                const workspaceId = typeof body.workspaceId === 'string' ? body.workspaceId.trim() : '';
+                if (!workspaceId) {
+                    sendJson(res, 400, { ok: false, error: 'Missing workspaceId' });
+                    return;
+                }
+                const result = await disableWorkspaceWisherSession(ctx, store, workspaceId, {
+                    sessionsRoot: typeof body.sessionsRoot === 'string' ? body.sessionsRoot : undefined,
+                });
+                sendJson(res, 200, { ...result, snapshot: buildSnapshot() });
+            }
+            catch (error) {
+                sendJson(res, 500, { ok: false, error: error?.message ?? 'Failed to disable Wisher session' });
             }
         });
         add(`${prefix}/form/submit`, 'POST', async (req, res) => {
@@ -190,7 +274,8 @@ export function installWisherRoutes(ctx, config, store, formManager) {
                     sendJson(res, 400, { ok: false, error: 'Invalid Wisher sessionId' });
                     return;
                 }
-                await sendPromptToSession(ctx, sessionId, TRIGGER_PROMPTS_USER_MESSAGE);
+                const promptStyle = store.getPromptStyle(sessionId);
+                await sendPromptToSession(ctx, sessionId, buildTriggerPromptsUserMessage(promptStyle));
                 store.lockMode(sessionId);
                 sendJson(res, 200, { ok: true, snapshot: buildSnapshot() });
             }

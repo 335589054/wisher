@@ -53,6 +53,9 @@ export function apply(ctx, rawConfig = {}) {
         get sessionController() {
             return this.get('sessionController');
         },
+        get sessionPersistence() {
+            return this.get('sessionPersistence');
+        },
         get webServer() {
             return this.get('webServer');
         },
@@ -141,9 +144,9 @@ export * from '../shared/types.js';
 export * from '../shared/schemas.js';
 export { resolveConfig } from './config.js';
 export { createWisherStateStore, WisherStateStore } from './state-store.js';
-export { buildWisherSystemPrompt, installPromptSection } from './prompts.js';
+export { buildWisherSystemPrompt, buildTriggerPromptsUserMessage, installPromptSection } from './prompts.js';
 export { evaluateWisherToolCall, isAllowedMarkdownPath, extractApplyPatchPaths, installToolGuard, } from './tool-guard.js';
 export { compressFormAnswers, createFormManager, registerWisherTools } from './custom-tools.js';
 export { DOC_CARD_EVENT_TYPE, WELCOME_EVENT_TYPE, extractMarkdownMutations, installDocCardInterceptor, } from './doc-interceptor.js';
-export { WISHER_SESSION_TITLE, resolveService, isSessionModeLocked, ensureWorkspaceWisherSession, dispatchExecutionPrompt, installWorkspaceAutoProvisioner, collectSiblingSessionsByWorkspace, } from './session-manager.js';
+export { WISHER_SESSION_TITLE, resolveService, isSessionModeLocked, ensureWorkspaceWisherSession, disableWorkspaceWisherSession, deleteSessionLogDirectories, setSessionSandboxModeBestEffort, dispatchExecutionPrompt, installWorkspaceAutoProvisioner, collectSiblingSessionsByWorkspace, } from './session-manager.js';
 export { installWisherRoutes, TRIGGER_PROMPTS_USER_MESSAGE } from './routes.js';

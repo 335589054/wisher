@@ -4,6 +4,8 @@
       config:
         enabled: true
         defaultMode: chat
-        autoProvisionSessions: true
+        defaultPermissionMode: read-only
+        defaultPromptStyle: default
+        autoProvisionSessions: false
         restrictMdToWorkspace: true
         apiPrefix: /api/wisher

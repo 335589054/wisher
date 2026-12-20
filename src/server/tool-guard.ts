@@ -1,5 +1,5 @@
 import { relative, resolve, win32, posix } from 'node:path';
-import type { WisherConfig } from '../shared/types.js';
+import type { WisherConfig, WisherPermissionMode } from '../shared/types.js';
 import type { WisherStateStore } from './state-store.js';
 
 const CORDIS_ORIGINAL = Symbol.for('cordis.original');
@@ -113,17 +113,115 @@ export function extractApplyPatchPaths(patchText: unknown): string[] {
   return paths;
 }
 
+const PERMISSION_SWITCH_HINT = '（如需测试数据或修改工作区文件，可在 Wisher 顶部将权限切换为「工作区内修改」）';
+
+export const WISHER_SHELL_TOOLS = new Set([
+  'bash',
+  'sh',
+  'pwsh',
+  'powershell',
+  'cmd',
+  'shell',
+  'exec',
+  'run_command',
+  'terminal',
+  'shell_exec',
+]);
+
+function isPathInsideWorkspace(rawPath: string, workspaceRoot: string): boolean {
+  const { rel } = resolveForComparison(workspaceRoot, rawPath);
+  const useWin = isWindowsStylePath(workspaceRoot) || isWindowsStylePath(rawPath) || process.platform === 'win32';
+  const pathApi = useWin ? win32 : posix;
+  if (rel === '..' || rel.startsWith('..' + pathApi.sep) || rel.startsWith('../') || pathApi.isAbsolute(rel)) {
+    return false;
+  }
+  return true;
+}
+
+function checkWorkspaceWritePath(
+  rawPath: unknown,
+  workspaceRoot: string | undefined,
+  restrictToWorkspace: boolean,
+): { ok: true } | { ok: false; code: string; reason: string; targetPath?: string } {
+  if (typeof rawPath !== 'string' || rawPath.trim().length === 0) {
+    return { ok: true };
+  }
+  const trimmed = rawPath.trim();
+  if (trimmed.includes('\0')) {
+    return {
+      ok: false,
+      code: 'WISHER_INVALID_PATH_BLOCKED',
+      reason: '文件路径包含非法空字节。',
+      targetPath: trimmed,
+    };
+  }
+  if (restrictToWorkspace && workspaceRoot && workspaceRoot.trim().length > 0) {
+    if (!isPathInsideWorkspace(trimmed, workspaceRoot)) {
+      return {
+        ok: false,
+        code: 'OUTSIDE_WORKSPACE',
+        reason: `Wisher 当前权限为「工作区内修改」，禁止操作工作区之外的路径（拒绝目标: "${trimmed}"）。`,
+        targetPath: trimmed,
+      };
+    }
+  }
+  return { ok: true };
+}
+
 export function evaluateWisherToolCall(
   toolName: string,
   args: Record<string, unknown> | undefined,
-  options: { workspaceRoot?: string; restrictToWorkspace?: boolean } = {},
+  options: {
+    workspaceRoot?: string;
+    restrictToWorkspace?: boolean;
+    permissionMode?: WisherPermissionMode;
+  } = {},
 ): ToolGuardVerdict {
   const restrict = options.restrictToWorkspace ?? true;
+  const permissionMode: WisherPermissionMode = options.permissionMode ?? 'read-only';
 
   if (WISHER_CUSTOM_TOOLS.has(toolName) || WISHER_READONLY_TOOLS.has(toolName)) {
     return { allowed: true };
   }
 
+  // In workspace-write mode, allow file mutations & shell commands inside workspace boundary
+  if (permissionMode === 'workspace-write') {
+    if (toolName === 'write' || toolName === 'edit' || toolName === 'str_replace_editor') {
+      const rawPath = args?.file_path ?? args?.path;
+      const check = checkWorkspaceWritePath(rawPath, options.workspaceRoot, restrict);
+      if (!check.ok) {
+        return { allowed: false, code: check.code, reason: check.reason, targetPath: check.targetPath };
+      }
+      return { allowed: true };
+    }
+    if (toolName === 'apply_patch') {
+      const patchPaths = extractApplyPatchPaths(args?.input);
+      for (const p of patchPaths) {
+        const check = checkWorkspaceWritePath(p, options.workspaceRoot, restrict);
+        if (!check.ok) {
+          return { allowed: false, code: check.code, reason: check.reason, targetPath: check.targetPath };
+        }
+      }
+      return { allowed: true };
+    }
+    if (WISHER_SHELL_TOOLS.has(toolName)) {
+      const cwdArg = args?.cwd ?? args?.workdir ?? args?.directory ?? args?.workingDirectory;
+      const check = checkWorkspaceWritePath(cwdArg, options.workspaceRoot, restrict);
+      if (!check.ok) {
+        return { allowed: false, code: check.code, reason: check.reason, targetPath: check.targetPath };
+      }
+      return { allowed: true };
+    }
+    // For other tools in workspace-write mode, enforce workspace boundary if explicit path/cwd provided
+    const explicitPath = args?.file_path ?? args?.path ?? args?.cwd ?? args?.workdir ?? args?.directory;
+    const check = checkWorkspaceWritePath(explicitPath, options.workspaceRoot, restrict);
+    if (!check.ok) {
+      return { allowed: false, code: check.code, reason: check.reason, targetPath: check.targetPath };
+    }
+    return { allowed: true };
+  }
+
+  // Default: read-only mode (read-only exploration + .md doc writes inside workspace)
   if (toolName === 'write' || toolName === 'edit') {
     const rawPath = args?.file_path ?? args?.path;
     const check = isAllowedMarkdownPath(rawPath, options.workspaceRoot, restrict);
@@ -131,7 +229,7 @@ export function evaluateWisherToolCall(
       return {
         allowed: false,
         code: 'WISHER_NON_MD_WRITE_BLOCKED',
-        reason: check.reason,
+        reason: `${check.reason}${PERMISSION_SWITCH_HINT}`,
         targetPath: typeof rawPath === 'string' ? rawPath : undefined,
       };
     }
@@ -144,7 +242,7 @@ export function evaluateWisherToolCall(
       return {
         allowed: false,
         code: 'WISHER_INVALID_PATCH_BLOCKED',
-        reason: 'Wisher 规划会话无法解析 apply_patch 目标文件（未检测到 *** Add/Update/Delete/Move File 头），已拦截以防意外修改代码。请改用 write/edit 操作 .md 文档。',
+        reason: `Wisher 规划会话无法解析 apply_patch 目标文件（未检测到 *** Add/Update/Delete/Move File 头），已拦截以防意外修改代码。请改用 write/edit 操作 .md 文档。${PERMISSION_SWITCH_HINT}`,
       };
     }
     for (const p of patchPaths) {
@@ -153,7 +251,7 @@ export function evaluateWisherToolCall(
         return {
           allowed: false,
           code: 'WISHER_NON_MD_PATCH_BLOCKED',
-          reason: check.reason,
+          reason: `${check.reason}${PERMISSION_SWITCH_HINT}`,
           targetPath: p,
         };
       }
@@ -172,7 +270,7 @@ export function evaluateWisherToolCall(
         return {
           allowed: false,
           code: 'WISHER_NON_MD_EDITOR_BLOCKED',
-          reason: check.reason,
+          reason: `${check.reason}${PERMISSION_SWITCH_HINT}`,
           targetPath: typeof args?.path === 'string' ? args.path : undefined,
         };
       }
@@ -181,14 +279,14 @@ export function evaluateWisherToolCall(
     return {
       allowed: false,
       code: 'WISHER_EDITOR_CMD_BLOCKED',
-      reason: `Wisher 规划会话不支持 str_replace_editor 的 "${cmd}" 操作；仅允许 view 或对 .md 文件的 create/str_replace/insert。`,
+      reason: `Wisher 规划会话不支持 str_replace_editor 的 "${cmd}" 操作；仅允许 view 或对 .md 文件的 create/str_replace/insert。${PERMISSION_SWITCH_HINT}`,
     };
   }
 
   return {
     allowed: false,
     code: 'WISHER_TOOL_BLOCKED',
-    reason: `Wisher 规划会话已拦截工具 "${toolName}"：当前为纯规划与需求蓝图会话，严禁执行命令、修改代码或调用非规划类工具。仅放行只读代码探查工具、.md 文档写/改操作，以及 present_wish_form / emit_execution_prompts。`,
+    reason: `Wisher 规划会话已拦截工具 "${toolName}"：当前为「仅读取」规划权限，严禁执行命令、修改代码或调用非规划类工具。仅放行只读代码探查工具、.md 文档写/改操作，以及 present_wish_form / emit_execution_prompts。${PERMISSION_SWITCH_HINT}`,
   };
 }
 
@@ -253,9 +351,11 @@ export function installToolGuard(
         return next();
       }
       const workspaceRoot = extractWorkspaceFromExec(exec, store);
+      const permissionMode = store.getPermissionMode(sid);
       const verdict = evaluateWisherToolCall(exec?.name, exec?.arguments, {
         workspaceRoot,
         restrictToWorkspace: config.restrictMdToWorkspace,
+        permissionMode,
       });
       if (!verdict.allowed) {
         return {
@@ -280,9 +380,11 @@ export function installToolGuard(
       const sid = exec?.agent?.session?.id;
       if (!store.isWisherSession(sid)) return undefined;
       const workspaceRoot = extractWorkspaceFromExec(exec, store);
+      const permissionMode = store.getPermissionMode(sid);
       const verdict = evaluateWisherToolCall(exec?.name, exec?.arguments, {
         workspaceRoot,
         restrictToWorkspace: config.restrictMdToWorkspace,
+        permissionMode,
       });
       if (!verdict.allowed) {
         return {

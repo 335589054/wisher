@@ -1,3 +1,4 @@
+import { CloseWisherConfirmDialog } from './components/CloseWisherConfirmDialog.js';
 import { MarkdownDocCard, WisherWelcomeCard } from './components/MarkdownDocCard.js';
 import { WisherModeSwitcher } from './components/ModeSwitcher.js';
 import { PromptHandoffCard } from './components/PromptHandoffCard.js';
@@ -6,4 +7,4 @@ import { TriggerPromptButton } from './components/TriggerPromptButton.js';
 import { WishFormCard } from './components/WishFormCard.js';
 export declare const inject: string[];
 export declare function apply(ctx: any): void;
-export { WisherSidebarLeading, WisherSidebarTrailing, WisherSidebarHover, WisherModeSwitcher, TriggerPromptButton, WishFormCard, MarkdownDocCard, WisherWelcomeCard, PromptHandoffCard, };
+export { WisherSidebarLeading, WisherSidebarTrailing, WisherSidebarHover, WisherModeSwitcher, TriggerPromptButton, WishFormCard, MarkdownDocCard, WisherWelcomeCard, PromptHandoffCard, CloseWisherConfirmDialog, };

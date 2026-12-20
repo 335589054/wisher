@@ -58,6 +58,9 @@ export function apply(ctx: any, rawConfig: Record<string, unknown> = {}) {
     get sessionController() {
       return this.get('sessionController');
     },
+    get sessionPersistence() {
+      return this.get('sessionPersistence');
+    },
     get webServer() {
       return this.get('webServer');
     },
@@ -152,7 +155,7 @@ export * from '../shared/types.js';
 export * from '../shared/schemas.js';
 export { resolveConfig } from './config.js';
 export { createWisherStateStore, WisherStateStore } from './state-store.js';
-export { buildWisherSystemPrompt, installPromptSection } from './prompts.js';
+export { buildWisherSystemPrompt, buildTriggerPromptsUserMessage, installPromptSection } from './prompts.js';
 export {
   evaluateWisherToolCall,
   isAllowedMarkdownPath,
@@ -171,6 +174,9 @@ export {
   resolveService,
   isSessionModeLocked,
   ensureWorkspaceWisherSession,
+  disableWorkspaceWisherSession,
+  deleteSessionLogDirectories,
+  setSessionSandboxModeBestEffort,
   dispatchExecutionPrompt,
   installWorkspaceAutoProvisioner,
   collectSiblingSessionsByWorkspace,

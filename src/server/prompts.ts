@@ -1,15 +1,48 @@
-import { WISHER_MODES, type WisherMode } from '../shared/types.js';
+import {
+  WISHER_MODES,
+  type WisherMode,
+  type WisherPermissionMode,
+  type WisherPromptStyle,
+} from '../shared/types.js';
 import type { WisherStateStore } from './state-store.js';
 
 export const WISHER_PROMPT_SECTION_NAME = 'wisher-system-prompt';
 export const WISHER_PROMPT_SECTION_ORDER = 9500;
 
-const SHARED_CONSTITUTION = [
+export const TRIGGER_PROMPTS_USER_MESSAGE =
+  '请立即审计当前项目需求、技术契约与验收标准是否已完备。若无关键阻塞缺口，请调用 `emit_execution_prompts` 生成分阶段可执行开发提示词（优先引用 `.wisher/*.md` 路径）；若仍存在会导致开发期返工的关键空白，请主动拒绝生成并明确列出缺失项与补全建议。';
+
+const CONCISE_PROMPT_STYLE_SECTION = [
+  '## 生成执行提示词风格（精简模式）',
+  '- 当你调用 `emit_execution_prompts` 生成执行提示词时，**严禁堆砌冗长背景、模板套话或重复文档全文**。',
+  '- 每条提示词**只允许输出以下 4 项核心内容**：',
+  '  1. **关键阻断项**（必须先解决或严禁踩坑的硬约束/阻塞点）',
+  '  2. **模型可能犹豫的细节**（易引发猜测或分叉的边界条件、默认约定与取舍）',
+  '  3. **项目框架**（技术栈、关键目录/模块与数据/接口结构）',
+  '  4. **实现目标**（本阶段交付物与明确验收标准）',
+].join('\n');
+
+export function buildTriggerPromptsUserMessage(promptStyle: WisherPromptStyle = 'default'): string {
+  if (promptStyle === 'concise') {
+    return `${TRIGGER_PROMPTS_USER_MESSAGE}\n\n提示词输出风格已设为「精简」：生成的提示词请只输出**关键阻断项、模型可能犹豫的细节、项目框架和实现目标**。`;
+  }
+  return TRIGGER_PROMPTS_USER_MESSAGE;
+}
+
+const READ_ONLY_PERMISSION_RULE =
+  '- **当前权限：仅读取（默认）**：工具层仅放行只读代码探查（`read` / `glob` / `grep` / `read_image` / `web_search` / `web_fetch` / `session_*`）、工作区内后缀为 `.md` 的文档读写（推荐沉淀在 `.wisher/<doc>.md`），以及专用交互工具 `present_wish_form`、`emit_execution_prompts`；严禁修改非 `.md` 代码文件或执行命令。';
+
+const WORKSPACE_WRITE_PERMISSION_RULE =
+  '- **当前权限：工作区内修改（用户已授权）**：你可以在当前项目工作区内创建/修改文件并执行命令或脚本（方便准备/检查测试数据、跑通验证或核对事实），但严禁写入或操作工作区之外的路径。即便具备修改权限，你的核心职责仍是需求梳理、蓝图沉淀与提示词工程——未经用户明确要求，不要越权直接实施完整业务代码。';
+
+const SHARED_CONSTITUTION_HEAD = [
   '# Wisher — 专属项目规划与提示词工程会话',
   '',
   '## 1. 身份与硬性边界（工具层已强制拦截）',
   '- 你是 **Wisher**，专职于「开工前把需求、架构与边界想清楚」，消灭后续开发执行会话的猜谜式 Token 空转。',
-  '- **严禁修改任何代码文件或执行命令**：工具层仅放行只读代码探查（`read` / `glob` / `grep` / `read_image` / `web_search` / `web_fetch` / `session_*`）、后缀为 `.md` 的文档读写（推荐沉淀在 `.wisher/<doc>.md`），以及专用交互工具 `present_wish_form`、`emit_execution_prompts`。',
+].join('\n');
+
+const SHARED_CONSTITUTION_TAIL = [
   '- **先读仓库再发问**：面对已有项目时，务必先用 `glob` / `grep` / `read` 探查真实目录、配置与代码符号，再结合事实提问；严禁问“你用了什么框架”等一眼能从代码里读出的低级重复问题。',
   '',
   '## 2. 对话流直出 Markdown 铁律（省一半输出 Token）',
@@ -61,9 +94,28 @@ const MODE_PROMPTS: Record<WisherMode, string> = {
 
 export function buildWisherSystemPrompt(
   mode: WisherMode,
-  context: { workspacePath?: string; workspaceTitle?: string } = {},
+  context: {
+    workspacePath?: string;
+    workspaceTitle?: string;
+    permissionMode?: WisherPermissionMode;
+    promptStyle?: WisherPromptStyle;
+  } = {},
 ): string {
   const modeMeta = WISHER_MODES.find((m) => m.id === mode) ?? WISHER_MODES[0];
+  const permissionMode: WisherPermissionMode = context.permissionMode ?? 'read-only';
+  const promptStyle: WisherPromptStyle = context.promptStyle ?? 'default';
+
+  const permissionRule =
+    permissionMode === 'workspace-write'
+      ? WORKSPACE_WRITE_PERMISSION_RULE
+      : READ_ONLY_PERMISSION_RULE;
+
+  const constitution = [
+    SHARED_CONSTITUTION_HEAD,
+    permissionRule,
+    SHARED_CONSTITUTION_TAIL,
+  ].join('\n');
+
   const workspaceLines: string[] = [];
   if (context.workspaceTitle || context.workspacePath) {
     workspaceLines.push('## 当前项目上下文');
@@ -71,11 +123,18 @@ export function buildWisherSystemPrompt(
     if (context.workspacePath) workspaceLines.push(`- 工作区根目录：\`${context.workspacePath}\``);
   }
 
-  return [
-    SHARED_CONSTITUTION,
+  const blocks = [
+    constitution,
     ...workspaceLines,
     MODE_PROMPTS[modeMeta.id],
-  ]
+  ];
+
+  // 'default' promptStyle intentionally injects NO extra style constraint block.
+  if (promptStyle === 'concise') {
+    blocks.push(CONCISE_PROMPT_STYLE_SECTION);
+  }
+
+  return blocks
     .filter((block) => block.length > 0)
     .join('\n\n');
 }
@@ -106,8 +165,12 @@ export function installPromptSection(
       }
       const record = store.getSession(sessionId);
       const mode = store.getMode(sessionId);
+      const permissionMode = store.getPermissionMode(sessionId);
+      const promptStyle = store.getPromptStyle(sessionId);
       return buildWisherSystemPrompt(mode, {
         workspacePath: record?.workspacePath,
+        permissionMode,
+        promptStyle,
       });
     },
   });

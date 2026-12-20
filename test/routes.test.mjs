@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -288,6 +288,144 @@ test('status and mode routes survive throwing ws.getSessionHeaders() and cycle a
       assert.equal(out.body.code, 'WISHER_MODE_LOCKED');
       assert.equal(out.body.snapshot.sessions['wisher-reg-1'].mode, 'chat');
       assert.equal(out.body.snapshot.sessions['wisher-reg-1'].modeLocked, true);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('v0.2 defaults to manual opt-in and supports permission, prompt-style, and disable+delete routes', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'wisher-v02-'));
+  try {
+    const config = resolveConfig({ stateFilePath: join(dir, 'state.json') });
+    assert.equal(config.autoProvisionSessions, false);
+    assert.equal(config.defaultPermissionMode, 'read-only');
+    assert.equal(config.defaultPromptStyle, 'default');
+
+    // Create a fake DSH session log directory on disk to prove /disable deletes it
+    const sessionsRoot = join(dir, 'sessions');
+    const fakeSessionDir = join(sessionsRoot, '--C-demo-proj--', 'session-wisher-del-1');
+    mkdirSync(fakeSessionDir, { recursive: true });
+    writeFileSync(join(fakeSessionDir, 'session.v4.jsonl.zst'), 'fake-log', 'utf8');
+
+    const store = createWisherStateStore(config);
+    store.registerWisherSession({
+      sessionId: 'session-wisher-del-1',
+      workspaceId: 'ws-del-1',
+      workspacePath: dir,
+      mode: 'chat',
+    });
+
+    const detached = [];
+    const archived = [];
+    const stopped = [];
+    const appended = [];
+    const promptsSent = [];
+
+    const routes = new Map();
+    const ctx = {
+      webServer: {
+        register({ path, handler }) {
+          routes.set(path, handler);
+          return () => routes.delete(path);
+        },
+      },
+      sessions: {
+        get: (id) =>
+          id === 'session-wisher-del-1'
+            ? { id, append: (type, data) => appended.push({ type, data }) }
+            : undefined,
+      },
+      agents: {
+        get: (id) =>
+          id === 'session-wisher-del-1'
+            ? { stop: async () => stopped.push(id) }
+            : undefined,
+      },
+      workspaceRegistry: {
+        archivedSessionIds: [],
+        get: (wid) =>
+          wid === 'ws-del-1'
+            ? {
+                id: 'ws-del-1',
+                path: dir,
+                sessionIds: ['session-wisher-del-1'],
+                detachSession: async (sid) => detached.push(sid),
+              }
+            : undefined,
+        archiveSession: async (sid) => archived.push(sid),
+        list: () => [{ id: 'ws-del-1', path: dir, sessionIds: [] }],
+      },
+      sessionController: {
+        async prompt(req) {
+          promptsSent.push(req);
+          return { accepted: true };
+        },
+      },
+      emit() {},
+    };
+
+    const formManager = createFormManager(store);
+    installWisherRoutes(ctx, config, store, formManager);
+
+    // 1. POST /api/wisher/permission
+    {
+      const res = createMockRes();
+      await routes.get('/api/wisher/permission')(
+        createMockReq('POST', { sessionId: 'session-wisher-del-1', permissionMode: 'workspace-write' }),
+        res,
+      );
+      const out = res.json();
+      assert.equal(out.statusCode, 200);
+      assert.equal(out.body.record.permissionMode, 'workspace-write');
+      assert.equal(out.body.snapshot.sessions['session-wisher-del-1'].permissionMode, 'workspace-write');
+      assert.equal(appended[0].type, 'sandbox/mode');
+      assert.equal(appended[0].data.mode, 'workspace-write');
+    }
+
+    // 2. POST /api/wisher/prompt-style
+    {
+      const res = createMockRes();
+      await routes.get('/api/wisher/prompt-style')(
+        createMockReq('POST', { sessionId: 'session-wisher-del-1', promptStyle: 'concise' }),
+        res,
+      );
+      const out = res.json();
+      assert.equal(out.statusCode, 200);
+      assert.equal(out.body.record.promptStyle, 'concise');
+      assert.equal(out.body.snapshot.sessions['session-wisher-del-1'].promptStyle, 'concise');
+    }
+
+    // 3. trigger-prompts respects concise promptStyle
+    {
+      const res = createMockRes();
+      await routes.get('/api/wisher/trigger-prompts')(
+        createMockReq('POST', { sessionId: 'session-wisher-del-1' }),
+        res,
+      );
+      const out = res.json();
+      assert.equal(out.statusCode, 200);
+      assert.match(promptsSent[0].content[0].text, /关键阻断项/);
+      assert.match(promptsSent[0].content[0].text, /模型可能犹豫的细节/);
+    }
+
+    // 4. POST /api/wisher/disable stops, archives, detaches, deletes session dir, clears store
+    {
+      assert.equal(existsSync(fakeSessionDir), true);
+      const res = createMockRes();
+      await routes.get('/api/wisher/disable')(
+        createMockReq('POST', { workspaceId: 'ws-del-1', sessionsRoot }),
+        res,
+      );
+      const out = res.json();
+      assert.equal(out.statusCode, 200);
+      assert.equal(out.body.ok, true);
+      assert.deepEqual(stopped, ['session-wisher-del-1']);
+      assert.deepEqual(archived, ['session-wisher-del-1']);
+      assert.deepEqual(detached, ['session-wisher-del-1']);
+      assert.equal(existsSync(fakeSessionDir), false);
+      assert.equal(out.body.snapshot.sessions['session-wisher-del-1'], undefined);
+      assert.equal(out.body.snapshot.workspaceToSession['ws-del-1'], undefined);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

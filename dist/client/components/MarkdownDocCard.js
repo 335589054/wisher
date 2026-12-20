@@ -79,18 +79,23 @@ export function WisherWelcomeCard(props) {
     const rec = getSessionRecord(state, data.sessionId);
     const currentMode = rec?.mode ?? data.defaultMode ?? state.defaultMode;
     const isPending = Boolean(state.pendingModeSession[data.sessionId]);
+    const permMode = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+    const permBadgeLabel = permMode === 'workspace-write' ? '工作区内修改' : '仅读取';
+    const permSubtitle = permMode === 'workspace-write'
+        ? '开工前先想清楚 · 当前已开启「工作区内修改」，可在工作区内测试数据或运行命令'
+        : '开工前先想清楚 · 当前为「仅读取」，仅放行只读探查与 .md 文档写入（可随时在顶部切换权限）';
     return (React.createElement("div", { className: "wisher-card", "data-wisher-welcome-card": "true", "data-wisher-welcome-locked": isLocked ? 'true' : 'false' },
         React.createElement("div", { className: "wisher-card-header" },
             React.createElement("div", { className: "wisher-card-title-row" },
                 React.createElement(WisherSparkleIcon, { size: 16 }),
                 React.createElement("div", null,
                     React.createElement("div", { className: "wisher-card-title" }, "Wisher \u9879\u76EE\u89C4\u5212\u7A7A\u95F4\u5DF2\u5C31\u7EEA"),
-                    React.createElement("div", { className: "wisher-card-subtitle" }, "\u5F00\u5DE5\u524D\u5148\u60F3\u6E05\u695A \u00B7 \u5DE5\u5177\u5C42\u4EC5\u653E\u884C\u53EA\u8BFB\u4EE3\u7801\u63A2\u67E5\u4E0E `.md` \u6587\u6863\u5199\u5165\uFF0C\u4E25\u7981\u4FEE\u6539\u4EE3\u7801\u6216\u6267\u884C\u547D\u4EE4"))),
+                    React.createElement("div", { className: "wisher-card-subtitle" }, permSubtitle))),
             React.createElement("div", { className: "wisher-card-actions" },
                 isLocked ? (React.createElement("span", { className: "wisher-badge wisher-badge-neutral", "data-wisher-welcome-lock-badge": "true" },
                     React.createElement(LockIcon, { size: 11 }),
                     React.createElement("span", null, "\u6A21\u5F0F\u5DF2\u9501\u5B9A"))) : null,
-                React.createElement("span", { className: "wisher-badge wisher-badge-accent" }, "\u4EC5\u89C4\u5212 / \u53EA\u5199\u6587\u6863"))),
+                React.createElement("span", { className: `wisher-badge ${permMode === 'workspace-write' ? 'wisher-badge-warn' : 'wisher-badge-accent'}` }, permBadgeLabel))),
         React.createElement("div", { className: "wisher-card-body" },
             React.createElement("div", { style: { fontSize: '12.5px', color: 'var(--dsw-alias-label-secondary, #4b5563)' } }, isLocked
                 ? '对话已开始，当前模式已锁定不可修改：'

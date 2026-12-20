@@ -187,7 +187,54 @@ test('installToolGuard enforces pre-execute denial for Wisher and hides custom t
       agent: { session: { id: 'normal-1' } },
     });
     assert.equal(allowNormalTs.kind, 'allow');
+
+    // Switching Wisher session to workspace-write allows non-.md writes & shell inside workspace
+    store.setPermissionMode('wisher-1', 'workspace-write');
+    const allowWisherTs = await runPre({
+      name: 'write',
+      arguments: { file_path: join(dir, 'data.json'), content: '{"ok":true}' },
+      agent: { session: { id: 'wisher-1' } },
+    });
+    assert.equal(allowWisherTs.kind, 'allow');
+
+    const allowWisherBash = await runPre({
+      name: 'bash',
+      arguments: { command: 'node test.js', cwd: dir },
+      agent: { session: { id: 'wisher-1' } },
+    });
+    assert.equal(allowWisherBash.kind, 'allow');
+
+    // Even in workspace-write mode, paths & cwd outside workspace are still blocked
+    const denyOutsideWrite = await runPre({
+      name: 'write',
+      arguments: { file_path: join(dir, '..', 'outside.txt'), content: 'nope' },
+      agent: { session: { id: 'wisher-1' } },
+    });
+    assert.equal(denyOutsideWrite.kind, 'deny');
+    assert.equal(denyOutsideWrite.info.code, 'OUTSIDE_WORKSPACE');
+
+    const denyOutsideCwd = await runPre({
+      name: 'bash',
+      arguments: { command: 'ls', cwd: join(dir, '..') },
+      agent: { session: { id: 'wisher-1' } },
+    });
+    assert.equal(denyOutsideCwd.kind, 'deny');
+    assert.equal(denyOutsideCwd.info.code, 'OUTSIDE_WORKSPACE');
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('evaluateWisherToolCall read-only hint mentions workspace-write switch and workspace-write checks boundaries', () => {
+  const optsRead = { workspaceRoot: 'C:\\repo\\app', restrictToWorkspace: true, permissionMode: 'read-only' };
+  const blocked = evaluateWisherToolCall('bash', { command: 'echo 1' }, optsRead);
+  assert.equal(blocked.allowed, false);
+  assert.match(blocked.reason, /工作区内修改/);
+
+  const optsWrite = { workspaceRoot: 'C:\\repo\\app', restrictToWorkspace: true, permissionMode: 'workspace-write' };
+  assert.equal(evaluateWisherToolCall('write', { file_path: 'C:\\repo\\app\\scripts\\seed.js' }, optsWrite).allowed, true);
+  assert.equal(evaluateWisherToolCall('pwsh', { command: 'node -v', cwd: 'C:\\repo\\app' }, optsWrite).allowed, true);
+  assert.equal(evaluateWisherToolCall('apply_patch', { input: '*** Add File: src/tmp.js\n+x' }, optsWrite).allowed, true);
+  assert.equal(evaluateWisherToolCall('apply_patch', { input: '*** Add File: ..\\escape.js\n+x' }, optsWrite).allowed, false);
+  assert.equal(evaluateWisherToolCall('pwsh', { command: 'dir', cwd: 'D:\\outside' }, optsWrite).allowed, false);
 });

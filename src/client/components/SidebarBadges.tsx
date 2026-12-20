@@ -29,14 +29,18 @@ export function WisherSidebarTrailing(props: { sessionId?: string }) {
   const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : undefined;
   if (!isWisherSession(state, sessionId)) return null;
 
+  const rec = getSessionRecord(state, sessionId);
+  const perm = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+  const permText = perm === 'workspace-write' ? '工作区内修改' : '仅读取';
+
   return (
     <span
       data-wisher-sidebar-badge="true"
-      title="仅规划 / 只写文档"
-      className="wisher-badge wisher-badge-accent"
+      title={`Wisher 规划会话 · 当前权限：${permText}`}
+      className={`wisher-badge ${perm === 'workspace-write' ? 'wisher-badge-warn' : 'wisher-badge-accent'}`}
       style={{ padding: '1px 5px', fontSize: '10px', lineHeight: '13px' }}
     >
-      仅规划
+      {perm === 'workspace-write' ? '可修改' : '仅规划'}
     </span>
   );
 }
@@ -48,6 +52,8 @@ export function WisherSidebarHover(props: { sessionId?: string }) {
 
   const rec = getSessionRecord(state, sessionId);
   const modeMeta = WISHER_MODES.find((m) => m.id === (rec?.mode ?? state.defaultMode)) ?? WISHER_MODES[0];
+  const perm = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+  const permText = perm === 'workspace-write' ? '工作区内修改' : '仅读取';
 
   return (
     <div
@@ -63,7 +69,7 @@ export function WisherSidebarHover(props: { sessionId?: string }) {
       }}
     >
       <WisherSparkleIcon size={12} />
-      <span>{`Wisher · ${modeMeta.label} · 仅规划（只写 .md）`}</span>
+      <span>{`Wisher · ${modeMeta.label} · ${permText}`}</span>
     </div>
   );
 }

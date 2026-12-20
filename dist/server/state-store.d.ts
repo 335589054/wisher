@@ -1,4 +1,4 @@
-import { type DispatchRecord, type PendingWishFormSummary, type PresentWishFormOutput, type SiblingSessionSummary, type WisherConfig, type WisherMode, type WisherSessionRecord, type WisherStatusSnapshot } from '../shared/types.js';
+import { type DispatchRecord, type PendingWishFormSummary, type PresentWishFormOutput, type SiblingSessionSummary, type WisherConfig, type WisherMode, type WisherPermissionMode, type WisherPromptStyle, type WisherSessionRecord, type WisherStatusSnapshot } from '../shared/types.js';
 export declare class WisherStateStore {
     private readonly config;
     private readonly logger;
@@ -12,6 +12,12 @@ export declare class WisherStateStore {
     isWisherSession(sessionId: string | undefined): boolean;
     getSession(sessionId: string | undefined): WisherSessionRecord | undefined;
     getMode(sessionId: string | undefined): WisherMode;
+    getPermissionMode(sessionId: string | undefined): WisherPermissionMode;
+    setPermissionMode(sessionId: string, permissionMode: WisherPermissionMode): WisherSessionRecord;
+    getPromptStyle(sessionId: string | undefined): WisherPromptStyle;
+    setPromptStyle(sessionId: string, promptStyle: WisherPromptStyle): WisherSessionRecord;
+    getWorkspaceSessionIds(workspaceId: string | undefined): string[];
+    removeWorkspaceWisher(workspaceId: string, explicitSessionId?: string): string[];
     isModeLocked(sessionId: string | undefined): boolean;
     lockMode(sessionId: string): WisherSessionRecord | undefined;
     setMode(sessionId: string, mode: WisherMode): WisherSessionRecord;
@@ -20,6 +26,8 @@ export declare class WisherStateStore {
         workspaceId: string;
         workspacePath: string;
         mode?: WisherMode;
+        permissionMode?: WisherPermissionMode;
+        promptStyle?: WisherPromptStyle;
     }): WisherSessionRecord;
     getWorkspaceSessionId(workspaceId: string | undefined): string | undefined;
     setPendingForm(summary: PendingWishFormSummary): void;

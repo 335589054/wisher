@@ -1,4 +1,20 @@
 export type WisherMode = 'chat' | 'beginner' | 'copilot' | 'architect';
+export type WisherPermissionMode = 'read-only' | 'workspace-write';
+export interface WisherPermissionMeta {
+    id: WisherPermissionMode;
+    label: string;
+    description: string;
+}
+export declare const WISHER_PERMISSION_MODES: readonly WisherPermissionMeta[];
+export declare const VALID_WISHER_PERMISSIONS: Set<WisherPermissionMode>;
+export type WisherPromptStyle = 'default' | 'concise';
+export interface WisherPromptStyleMeta {
+    id: WisherPromptStyle;
+    label: string;
+    description: string;
+}
+export declare const WISHER_PROMPT_STYLES: readonly WisherPromptStyleMeta[];
+export declare const VALID_WISHER_PROMPT_STYLES: Set<WisherPromptStyle>;
 export interface WisherModeMeta {
     id: WisherMode;
     label: string;
@@ -109,6 +125,8 @@ export interface WisherSessionRecord {
     workspacePath: string;
     mode: WisherMode;
     modeLocked?: boolean;
+    permissionMode?: WisherPermissionMode;
+    promptStyle?: WisherPromptStyle;
     createdAt: string;
     updatedAt: string;
 }
@@ -129,6 +147,8 @@ export interface SiblingSessionSummary {
 export interface WisherStatusSnapshot {
     enabled: boolean;
     defaultMode: WisherMode;
+    defaultPermissionMode: WisherPermissionMode;
+    defaultPromptStyle: WisherPromptStyle;
     apiPrefix: string;
     sessions: Record<string, WisherSessionRecord>;
     workspaceToSession: Record<string, string>;
@@ -140,6 +160,8 @@ export interface WisherStatusSnapshot {
 export interface WisherConfig {
     enabled: boolean;
     defaultMode: WisherMode;
+    defaultPermissionMode: WisherPermissionMode;
+    defaultPromptStyle: WisherPromptStyle;
     autoProvisionSessions: boolean;
     restrictMdToWorkspace: boolean;
     apiPrefix: string;

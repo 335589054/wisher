@@ -20,7 +20,10 @@ export function WisherSidebarTrailing(props) {
     const sessionId = typeof props?.sessionId === 'string' ? props.sessionId : undefined;
     if (!isWisherSession(state, sessionId))
         return null;
-    return (React.createElement("span", { "data-wisher-sidebar-badge": "true", title: "\u4EC5\u89C4\u5212 / \u53EA\u5199\u6587\u6863", className: "wisher-badge wisher-badge-accent", style: { padding: '1px 5px', fontSize: '10px', lineHeight: '13px' } }, "\u4EC5\u89C4\u5212"));
+    const rec = getSessionRecord(state, sessionId);
+    const perm = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+    const permText = perm === 'workspace-write' ? '工作区内修改' : '仅读取';
+    return (React.createElement("span", { "data-wisher-sidebar-badge": "true", title: `Wisher 规划会话 · 当前权限：${permText}`, className: `wisher-badge ${perm === 'workspace-write' ? 'wisher-badge-warn' : 'wisher-badge-accent'}`, style: { padding: '1px 5px', fontSize: '10px', lineHeight: '13px' } }, perm === 'workspace-write' ? '可修改' : '仅规划'));
 }
 export function WisherSidebarHover(props) {
     const state = useWisherState();
@@ -29,6 +32,8 @@ export function WisherSidebarHover(props) {
         return null;
     const rec = getSessionRecord(state, sessionId);
     const modeMeta = WISHER_MODES.find((m) => m.id === (rec?.mode ?? state.defaultMode)) ?? WISHER_MODES[0];
+    const perm = rec?.permissionMode ?? state.defaultPermissionMode ?? 'read-only';
+    const permText = perm === 'workspace-write' ? '工作区内修改' : '仅读取';
     return (React.createElement("div", { "data-wisher-sidebar-hover": "true", style: {
             display: 'flex',
             alignItems: 'center',
@@ -39,5 +44,5 @@ export function WisherSidebarHover(props) {
             marginTop: '2px',
         } },
         React.createElement(WisherSparkleIcon, { size: 12 }),
-        React.createElement("span", null, `Wisher · ${modeMeta.label} · 仅规划（只写 .md）`)));
+        React.createElement("span", null, `Wisher · ${modeMeta.label} · ${permText}`)));
 }

@@ -1,5 +1,55 @@
 export type WisherMode = 'chat' | 'beginner' | 'copilot' | 'architect';
 
+export type WisherPermissionMode = 'read-only' | 'workspace-write';
+
+export interface WisherPermissionMeta {
+  id: WisherPermissionMode;
+  label: string;
+  description: string;
+}
+
+export const WISHER_PERMISSION_MODES: readonly WisherPermissionMeta[] = [
+  {
+    id: 'read-only',
+    label: '仅读取',
+    description: '允许只读探查与工作区内 .md 文档写/改，拦截代码修改与命令执行',
+  },
+  {
+    id: 'workspace-write',
+    label: '工作区内修改',
+    description: '允许在当前工作区内修改文件与运行命令（方便测试数据与验证）',
+  },
+] as const;
+
+export const VALID_WISHER_PERMISSIONS = new Set<WisherPermissionMode>(
+  WISHER_PERMISSION_MODES.map((p) => p.id),
+);
+
+export type WisherPromptStyle = 'default' | 'concise';
+
+export interface WisherPromptStyleMeta {
+  id: WisherPromptStyle;
+  label: string;
+  description: string;
+}
+
+export const WISHER_PROMPT_STYLES: readonly WisherPromptStyleMeta[] = [
+  {
+    id: 'default',
+    label: '默认',
+    description: '不注入额外的提示词风格约束',
+  },
+  {
+    id: 'concise',
+    label: '精简',
+    description: '提示模型只输出关键阻断项、模型可能犹豫的细节、项目框架和实现目标',
+  },
+] as const;
+
+export const VALID_WISHER_PROMPT_STYLES = new Set<WisherPromptStyle>(
+  WISHER_PROMPT_STYLES.map((s) => s.id),
+);
+
 export interface WisherModeMeta {
   id: WisherMode;
   label: string;
@@ -157,6 +207,8 @@ export interface WisherSessionRecord {
   workspacePath: string;
   mode: WisherMode;
   modeLocked?: boolean;
+  permissionMode?: WisherPermissionMode;
+  promptStyle?: WisherPromptStyle;
   createdAt: string;
   updatedAt: string;
 }
@@ -180,6 +232,8 @@ export interface SiblingSessionSummary {
 export interface WisherStatusSnapshot {
   enabled: boolean;
   defaultMode: WisherMode;
+  defaultPermissionMode: WisherPermissionMode;
+  defaultPromptStyle: WisherPromptStyle;
   apiPrefix: string;
   sessions: Record<string, WisherSessionRecord>;
   workspaceToSession: Record<string, string>;
@@ -192,6 +246,8 @@ export interface WisherStatusSnapshot {
 export interface WisherConfig {
   enabled: boolean;
   defaultMode: WisherMode;
+  defaultPermissionMode: WisherPermissionMode;
+  defaultPromptStyle: WisherPromptStyle;
   autoProvisionSessions: boolean;
   restrictMdToWorkspace: boolean;
   apiPrefix: string;
